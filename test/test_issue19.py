@@ -16,9 +16,10 @@ def test_deep_loads_with_small_stack():
     # `ulimit -s 96` is no longer viable: CPython 3.14.11/3.15.3 reserve a
     # 64 KiB margin below the stack pointer for the import lock
     # (gh-159652), so the interpreter itself no longer fits (boo#1295761).
-    # Some platforms refuse a 64 KiB thread stack outright (ppc64le glibc
-    # needs at least 128 KiB): use the smallest size threading accepts.
-    for candidate in (64 * 1024, 96 * 1024, 128 * 1024):
+    # Some platforms refuse a 64 KiB thread stack outright (ppc64le and
+    # aarch64 glibc need at least 128 KiB): use the smallest size
+    # threading accepts.
+    for candidate in (64 * 1024, 128 * 1024, 256 * 1024):
         try:
             threading.stack_size(candidate)
         except (ValueError, RuntimeError):
