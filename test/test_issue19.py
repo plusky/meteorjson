@@ -16,28 +16,37 @@ def test_deep_loads_with_small_stack():
     # `ulimit -s 96` is no longer viable: CPython 3.14.11/3.15.3 reserve a
     # 64 KiB margin below the stack pointer for the import lock
     # (gh-159652), so the interpreter itself no longer fits (boo#1295761).
-    for opening, closing in ((b"[", b"]"), (b'{"a":', b"}")):
-        payload = opening * 1024 + b"0" + closing * 1024
-        outcome = {}
-
-        def target():
-            try:
-                value = meteorjson.loads(payload)
-                for _ in range(1024):
-                    value = value[0] if isinstance(value, list) else value["a"]
-                outcome["value"] = value
-            except BaseException as exc:  # noqa: BLE001 - reported back to the main thread
-                outcome["error"] = exc
-
-        threading.stack_size(64 * 1024)
+    # Some platforms refuse a 64 KiB thread stack outright (ppc64le glibc
+    # needs at least 128 KiB): use the smallest size threading accepts.
+    for candidate in (64 * 1024, 96 * 1024, 128 * 1024):
         try:
+            threading.stack_size(candidate)
+        except (ValueError, RuntimeError):
+            continue
+        break
+    else:
+        raise AssertionError("threading accepts no stack size >= 52 KiB")
+    try:
+        for opening, closing in ((b"[", b"]"), (b'{"a":', b"}")):
+            payload = opening * 1024 + b"0" + closing * 1024
+            outcome = {}
+
+            def target():
+                try:
+                    value = meteorjson.loads(payload)
+                    for _ in range(1024):
+                        value = value[0] if isinstance(value, list) else value["a"]
+                    outcome["value"] = value
+                except BaseException as exc:  # noqa: BLE001 - reported back to the main thread
+                    outcome["error"] = exc
+
             thread = threading.Thread(target=target)
             thread.start()
             thread.join()
-        finally:
-            threading.stack_size(0)
-        assert "error" not in outcome, outcome.get("error")
-        assert outcome.get("value") == 0
+            assert "error" not in outcome, outcome.get("error")
+            assert outcome.get("value") == 0
+    finally:
+        threading.stack_size(0)
 
 
 if __name__ == "__main__":
