@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
+import os
+import subprocess
 import sys
 import threading
 
@@ -8,6 +10,21 @@ import meteorjson
 
 def test_deep_loads_with_small_stack():
     if sys.platform != "linux":
+        return
+
+    if os.environ.get("METEORJSON_ISSUE19_SUBPROCESS") != "1":
+        # A regression here is a native crash: the C parser overflowing
+        # its stack segfaults instead of raising. Run the real check in
+        # a subprocess so it fails this test instead of killing the
+        # whole suite (as the ulimit variant did).
+        env = dict(os.environ, METEORJSON_ISSUE19_SUBPROCESS="1")
+        result = subprocess.run(
+            [sys.executable, __file__],
+            check=False,
+            capture_output=True,
+            env=env,
+        )
+        assert result.returncode == 0, (result.returncode, result.stderr)
         return
 
     # meteorjson is imported up front on the main thread with the full
@@ -26,7 +43,7 @@ def test_deep_loads_with_small_stack():
             continue
         break
     else:
-        raise AssertionError("threading accepts no stack size >= 52 KiB")
+        raise AssertionError(f"threading accepts no stack size up to {candidate}")
     try:
         for opening, closing in ((b"[", b"]"), (b'{"a":', b"}")):
             payload = opening * 1024 + b"0" + closing * 1024
