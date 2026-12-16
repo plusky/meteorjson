@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
 
-import os
 import subprocess
 import sys
 import threading
@@ -8,25 +7,7 @@ import threading
 import meteorjson
 
 
-def test_deep_loads_with_small_stack():
-    if sys.platform != "linux":
-        return
-
-    if os.environ.get("METEORJSON_ISSUE19_SUBPROCESS") != "1":
-        # A regression here is a native crash: the C parser overflowing
-        # its stack segfaults instead of raising. Run the real check in
-        # a subprocess so it fails this test instead of killing the
-        # whole suite (as the ulimit variant did).
-        env = dict(os.environ, METEORJSON_ISSUE19_SUBPROCESS="1")
-        result = subprocess.run(
-            [sys.executable, __file__],
-            check=False,
-            capture_output=True,
-            env=env,
-        )
-        assert result.returncode == 0, (result.returncode, result.stderr)
-        return
-
+def _run_regression():
     # meteorjson is imported up front on the main thread with the full
     # stack; each worker thread below exercises only the parser recursion
     # from trailofbits/meteorjson#19. Capping the whole interpreter with
@@ -67,5 +48,25 @@ def test_deep_loads_with_small_stack():
         threading.stack_size(0)
 
 
+def test_deep_loads_with_small_stack():
+    if sys.platform != "linux":
+        return
+
+    # A regression here is a native crash: the C parser overflowing its
+    # stack segfaults instead of raising. Run the real check in a
+    # subprocess so it fails this test instead of killing the whole
+    # suite (as the ulimit variant did).
+    result = subprocess.run(
+        [sys.executable, __file__, "--child"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 if __name__ == "__main__":
-    test_deep_loads_with_small_stack()
+    if len(sys.argv) > 1 and sys.argv[1] == "--child":
+        _run_regression()
+    else:
+        test_deep_loads_with_small_stack()
