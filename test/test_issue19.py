@@ -28,18 +28,20 @@ def _run_regression():
     try:
         for opening, closing in ((b"[", b"]"), (b'{"a":', b"}")):
             payload = opening * 1024 + b"0" + closing * 1024
-            outcome = {}
+            outcome: dict[str, object] = {}
 
-            def target():
+            def target(data, result):
                 try:
-                    value = meteorjson.loads(payload)
+                    value = meteorjson.loads(data)
                     for _ in range(1024):
                         value = value[0] if isinstance(value, list) else value["a"]
-                    outcome["value"] = value
-                except BaseException as exc:  # noqa: BLE001 - reported back to the main thread
-                    outcome["error"] = exc
+                    result["value"] = value
+                except BaseException as exc:
+                    result["error"] = exc
 
-            thread = threading.Thread(target=target)
+            thread = threading.Thread(
+                target=target, kwargs={"data": payload, "result": outcome}
+            )
             thread.start()
             thread.join()
             assert "error" not in outcome, outcome.get("error")
